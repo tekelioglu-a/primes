@@ -2,131 +2,139 @@
  *    The Sieve of Eratosthenes
  *             ahmet.tekelioglu@gmail.com
  *
- *             Documents
- *             ===================
+ *    Compile: gcc -std=c11 -O2 -Wall -Wextra smallprimelist.c -o sieve
+ *    Usage:   ./sieve [-n upper_limit] [-h]
  *
- *             Files
- *             =============
- *             sieve.c
- *
- *             Compile
- *             =============
- *             gcc smallprimelist.c -o sieve -lm
- *
+ *    The upper limit is exclusive: primes satisfy 2 <= p < n.
  */
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <getopt.h>
-#include <math.h>
+#include <errno.h>
 
 #define N 2000
+#define MAX_N (1L << 20)
 
-int main(int argc, char *argv[]) {
-    /**
-     *    GETOPTS()
-     */
-    int opt = 0;
-    long n = N;
-    static struct option long_options[] = {
-                {"n",      required_argument, 0, 'n' },
-                {0,        0,                 0, 0   }
+static void print_usage(FILE *stream, const char *program)
+{
+    fprintf(stream,
+            "Usage: %s [-n upper_limit] [-h]\n"
+            "Generate prime numbers using the Sieve of Eratosthenes.\n\n"
+            "Options:\n"
+            "  -n, --n LIMIT    Exclusive upper limit (2 to %ld; default: %d).\n"
+            "  -h, --help       Display this help and exit.\n\n"
+            "Example: %s -n 10000\n",
+            program, MAX_N, N, program);
+}
+
+int main(int argc, char *argv[])
+{
+    int opt;
+    long limit = N;
+    static const struct option long_options[] = {
+        {"n", required_argument, 0, 'n'},
+        {"help", no_argument, 0, 'h'},
+        {0, 0, 0, 0}
     };
 
-    int long_index = 0;
-    while ((opt = getopt_long(argc, argv,"n:",
-                                long_options, &long_index )) != -1) {
+    /* Parse and validate the command-line options. */
+    while ((opt = getopt_long(argc, argv, "hn:", long_options, NULL)) != -1) {
         switch (opt) {
-            case 'n' :
-                n = atoi(optarg);
-                break;
-            default:
-                // print_usage();
-                exit(EXIT_FAILURE);
+        case 'h':
+            print_usage(stdout, argv[0]);
+            return EXIT_SUCCESS;
+        case 'n': {
+            char *end;
+            errno = 0;
+            limit = strtol(optarg, &end, 10);
+            if (errno == ERANGE || end == optarg || *end != '\0' ||
+                limit < 2 || limit > MAX_N) {
+                fprintf(stderr, "Please choose an integer n between 2 and %ld.\n",
+                        MAX_N);
+                return EXIT_FAILURE;
+            }
+            break;
+        }
+        default:
+            print_usage(stderr, argv[0]);
+            return EXIT_FAILURE;
         }
     }
 
-    if (n<2 || n > pow(2, 20)) {
-        printf ("Please choose a different n between 2 and 2^20.\n");
-        exit(EXIT_FAILURE);
+    if (optind != argc) {
+        print_usage(stderr, argv[0]);
+        return EXIT_FAILURE;
     }
 
-    printf("Searching to %li\n", n);
+    /* The validated limit fits in int on the intended Linux platform. */
+    const int n = (int)limit;
+    printf("Searching to %d\n", n);
 
-    /**
-     *    INITIALISE THE PRIME ARRAY
+    /* Allocate one byte per candidate; indices run from 0 to n-1. */
+    unsigned char *temp = malloc((size_t)n * sizeof *temp);
+    if (temp == NULL) {
+        perror("malloc");
+        return EXIT_FAILURE;
+    }
+
+    temp[0] = 0;
+    temp[1] = 0;
+    for (int i = 2; i < n; ++i)
+        temp[i] = 1;
+
+    /* Sieve of Eratosthenes. Only primes need to mark their multiples.
+     * Start at i*i: smaller multiples were marked by smaller primes.
+     * The division-based outer bound avoids overflow in the test.
+     * With MAX_N = 2^20, the inner index arithmetic also fits in int.
      */
+    for (int i = 2; i <= (n - 1) / i; ++i) {
+        if (temp[i] == 0)
+            continue;
 
-    int i, j;
-    char *temp = (char *) malloc(n * sizeof(char));
-    for (i = 2; i < n; i++) temp[i] = 1;
-
-    /**
-     *    LOOP TO IDENTIFY THE PRIME NUMBERS
-     */
-
-    i = 2;
-    while ( pow(i,2) < n ) {
-        // We have found a prime i. Mark all multiples off i composite.
-        /*
-        for (j = 2*i; j <= n; j = j+i)
+        for (int j = i * i; j < n; j += i)
             temp[j] = 0;
-        */
-        printf("i=%d\n", i);
-        j = 2;
-        while(i*j <= n) {
-            printf("%d, ", i*j);
-            temp [i*j] = 0;
-            j++;
-        }
-        printf("-- \n");
-
-
-         // Look for the next prime in our list.
-         // It can be shown that this loop never results in the condition i>n,
-         // which would access a nonexistant b sub i.
-
-        printf("i=%d\n", i);
-        while (temp[++i] == 0) {
-            printf ("temp[%d]=%d ... ", i, temp[i]);
-        };
-        printf ("next: %d\n", i);
     }
 
-    // determine the number of primes in this range
+    /* Count the primes before allocating their integer array. */
     int nPrimes = 0;
-    for (i = 2; i < n; i++)
-        if(temp[i] == 1)
-            nPrimes++;
-    printf("nPrimes= %d\n", nPrimes);
+    for (int i = 2; i < n; ++i)
+        if (temp[i] == 1)
+            ++nPrimes;
 
-
-    /**
-     *    PRINT OUT THE LIST OF PRIMES
-     */
-
-    printf("RESULTS\n");
-    for (i = 2; i < n; i++) {
-        if(temp[i] == 1)
-            printf("%i, ", i);
+    /* n == 2 produces an empty list; avoid relying on malloc(0). */
+    int *primes = NULL;
+    if (nPrimes > 0) {
+        primes = malloc((size_t)nPrimes * sizeof *primes);
+        if (primes == NULL) {
+            perror("malloc");
+            free(temp);
+            return EXIT_FAILURE;
+        }
     }
+
+    int j = 0;
+    for (int i = 2; i < n; ++i)
+        if (temp[i] == 1)
+            primes[j++] = i;
+
+    printf("nPrimes= %d\n", nPrimes);
+    
+    /*
+    printf("RESULTS\n");
+    for (int i = 2; i < n; ++i)
+        if (temp[i] == 1)
+            printf("%d, ", i);
     printf("\n");
     printf("nPrimes= %d\n", nPrimes);
-
-    char *primes = (char *) malloc(nPrimes * sizeof(char));
-    j = 0;
-    for (i = 2; i < n; i++)
-        if(temp[i] == 1) {
-            primes[j++] = i;
-        }
+    */
 
     printf("PRIMES ARRAY:\n");
-    for(i=0; i<nPrimes; i++)
+    for (int i = 0; i < nPrimes; ++i)
         printf("%d, ", primes[i]);
-
     printf("\n");
 
     free(temp);
     free(primes);
-    exit(EXIT_SUCCESS);
+    return EXIT_SUCCESS;
 }
