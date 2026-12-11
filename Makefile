@@ -8,18 +8,18 @@ RM_SRC := $(or $(firstword $(wildcard rabin-miller.c rabin-miller(1).c)),rabin-m
 # Place executables in the parent directory.
 BINDIR = ..
 
-.PHONY: all sieve rm clean
+.PHONY: all sieve rabin-miller clean
 
-all: sieve rm
+all: sieve rabin-miller
 
 sieve: $(BINDIR)/sieve
-rm: $(BINDIR)/rm
+rabin-miller: $(BINDIR)/rabin-miller
 
 $(BINDIR)/sieve: $(SIEVE_SRC) Makefile
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o "$@" "$(SIEVE_SRC)" -lm $(LDLIBS)
 
-$(BINDIR)/rm: $(RM_SRC) Makefile
+$(BINDIR)/rabin-miller: $(RM_SRC) Makefile
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o "$@" "$(RM_SRC)" -lsodium -lgmp -lm $(LDLIBS)
 
 clean:
-	$(RM) "$(BINDIR)/sieve" "$(BINDIR)/rm"
+	$(RM) "$(BINDIR)/sieve" "$(BINDIR)/rabin-miller"
